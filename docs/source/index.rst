@@ -13,6 +13,7 @@ Pty-chi is a PyTorch-based ptychography reconstruction library.
    :caption: Contents:
 
    getting_started
+   repo_outline
    using_pty_chi/index
    api/index
 

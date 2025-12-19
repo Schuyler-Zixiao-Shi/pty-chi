@@ -1,0 +1,215 @@
+PEAR usage guide (pty-chi branch: pear_aps)
+=========================================
+
+What “PEAR” is (in this branch)
+-------------------------------
+- PEAR is a set of Python wrapper functions in `ptychi.pear` (not a standalone CLI).
+- Entry points exported by `ptychi.pear`:
+  - `ptycho_recon`
+  - `ptycho_batch_recon`
+  - `ptycho_multiscan_recon`
+  - `ptycho_batch_recon_affine_calibration`
+- PEAR is CUDA/NVIDIA-only as written: `ptycho_recon()` sets torch default device to `cuda` and raises if CUDA is not available.
+
+
+1) Environment / dependencies
+-----------------------------
+- Repo declares Python >= 3.11 in `pyproject.toml`.
+- APS raw-data loaders import `hdf5plugin` (used to read some detector HDF5 formats).
+  Ensure `hdf5plugin` is installed in your environment.
+- Important: `src/ptychi/pear/pear.py` hard-sets:
+    HDF5_PLUGIN_PATH=/mnt/micdata3/ptycho_tools/DectrisFileReader/HDF5Plugin
+  If that path does not exist on your system, PEAR may fail to read certain HDF5 detector files.
+  You may need to set `HDF5_PLUGIN_PATH` to your system’s plugin directory and/or patch/remove the hardcoded line.
+
+
+2) Data inputs PEAR can load
+----------------------------
+PEAR loads diffraction patterns + scan positions either:
+  (A) directly from “raw” APS beamline layouts (based on `instrument`), or
+  (B) from preprocessed HDF5 files (foldslice convention) if `load_processed_hdf5=true`.
+
+(A) Raw APS layouts (selected by `instrument`)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+These are implemented in `src/ptychi/pear/pear_aps_data_loaders.py` and called from `initialize_recon()`.
+
+- instrument="12idc"
+  Auto-detects one of these formats under `data_directory`:
+  - TIFFs:
+      tifs/<scan:03d>/*_<scan:03d>_*.tif
+      positions/<scan:03d>/<sample>_<scan:03d>_<line:05d>_<point>.dat
+  - processed HDF5:
+      ptycho1/<scan:03d>/*_<scan:03d>_master.h5 and per-line files in same folder
+  - original HDF5:
+      ptycho/<scan:03d>/*<scan:03d>_*.h5
+      positions/<scan:03d>/*<scan:03d>_<line:05d>_<point>.dat
+
+- instrument="2xfm" (also used for "2ide")
+  - MDA: mda/2xfm_<scan:04d>.mda
+  - diffraction: ptycho/fly<scan:03d>_data_<line:03d>.h5
+
+- instrument="bnp" (also used for "bionanoprobe")
+  - positions metadata:
+      after APS-U (year >= 2025 in path): mda/bnp_fly<scan:04d>.mda
+      before APS-U: img.dat/bnp_fly<scan:04d>.mda.h5
+  - diffraction: ptycho/bnp_fly<scan:04d>_<line:06d>.h5
+
+- instrument="lynx"
+  - positions: scan_positions/scan_<scan:05d>.dat
+  - diffraction:
+      eiger_4/Sxxxxx-xxxxx/S<scan:05d>/run_<scan:05d>_000000000000.h5
+
+- instrument="velo" (also used for "velociprobe")
+  - positions: positions/fly<scan:03d>_0.txt
+  - diffraction: ptycho/fly<scan:03d>/fly<scan:03d>_data_<line:06d>.h5
+
+(B) Preprocessed HDF5 (foldslice convention)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+If `load_processed_hdf5=true` (or `instrument="simu"`), PEAR expects:
+- diffraction file: HDF5 dataset `dp` (shape ~ [N, H, W])
+- position file: HDF5 datasets `ppY` and `ppX` (1D arrays)
+
+You provide:
+- `path_to_processed_hdf5_dp`
+- `path_to_processed_hdf5_pos`
+
+Both paths can include `{scan_num}` formatting and/or glob wildcards; PEAR will select the newest match.
+
+
+3) How to run PEAR (single scan)
+--------------------------------
+PEAR is driven by a parameters dict passed as keyword args:
+
+    from ptychi.pear import ptycho_recon
+    ptycho_recon(run_recon=True, **params)
+
+Recommended workflow:
+1) Write a `params.json` file.
+2) Load it in Python and call `ptycho_recon`.
+
+Example driver:
+
+    import json
+    from ptychi.pear import ptycho_recon
+
+    params = json.load(open("params.json"))
+    ptycho_recon(run_recon=True, **params)
+
+
+4) Minimal-ish params.json template
+-----------------------------------
+Fill in your dataset-specific values (especially `instrument`, `data_directory`, scan number,
+beam center, energy, and either an initial probe path or model probe settings).
+
+{
+  "print_mode": "debug",
+
+  "instrument": "12idc",
+  "data_directory": "/path/to/your/data_root",
+  "scan_num": 123,
+  "diff_pattern_size_pix": 128,
+  "diff_pattern_center_x": 1024,
+  "diff_pattern_center_y": 1024,
+  "beam_energy_kev": 9.0,
+
+  "near_field_ptycho": false,
+  "det_sample_dist_m": 0.7,
+  "focal_sample_dist_m": 0.0,
+
+  "load_processed_hdf5": false,
+  "path_to_processed_hdf5_dp": "",
+  "path_to_processed_hdf5_pos": "",
+
+  "path_to_init_probe": "/path/to/init_probe.mat",
+  "use_model_FZP_probe": false,
+  "number_probe_modes": 1,
+  "number_opr_modes": 0,
+  "orthogonalize_initial_probe": true,
+  "init_probe_shifts_pix": [0, 0],
+  "init_probe_propagation_distance_mm": 0,
+
+  "path_to_init_object": "",
+  "path_to_init_positions": "",
+  "center_init_positions": true,
+  "init_position_affine_matrix": [[1, 0], [0, 1]],
+
+  "object_thickness_m": 0.0,
+  "number_of_slices": 1,
+  "layer_regularization": 0.0,
+  "position_correction_layer": null,
+
+  "center_probe": true,
+  "probe_support": false,
+  "probe_update_start_iteration": 1,
+
+  "position_correction": true,
+  "position_correction_start_iteration": 1,
+  "position_correction_gradient_method": "gaussian",
+  "position_correction_update_limit": 0.5,
+  "position_correction_affine_constraint": false,
+
+  "update_object_w_higher_probe_modes": false,
+  "intensity_correction": false,
+
+  "batch_selection_scheme": "random",
+  "update_batch_size": null,
+  "number_of_batches": 10,
+  "momentum_acceleration": false,
+  "noise_model": "gaussian",
+  "diffraction_pattern_blur": null,
+
+  "number_of_iterations": 2000,
+  "save_freq_iterations": 100,
+
+  "recon_parent_dir": "my_project",
+  "recon_dir_base": "",
+  "recon_dir_suffix": "",
+  "save_diffraction_patterns": false,
+  "save_full_object": false,
+  "save_probe_at_each_scan_position": false,
+  "save_plots": true,
+  "collect_object_phase": false,
+  "collect_probe_magnitude": false,
+
+  "gpu_id": null
+}
+
+Notes:
+- Set `"gpu_id": null` to auto-select a GPU based on `nvidia-smi`.
+- If you hit CUDA OOM, lower `update_batch_size` or increase `number_of_batches`.
+- Initial probe:
+  - `path_to_init_probe` may point to a fold_slice `.mat` or a ptychi `.h5`.
+  - Or set `use_model_FZP_probe=true` to synthesize a model FZP probe (instrument-dependent defaults).
+
+
+5) Batch reconstruction (scan ranges)
+-------------------------------------
+Use `ptycho_batch_recon(base_params)` to run multiple scans with per-scan status tracking and error handling.
+Key batch parameters (in `base_params`):
+- `start_scan`, `end_scan` OR `scan_list`
+- `scan_order` ("ascending" | "descending" | "random")
+- `exclude_scans`
+- `overwrite_ongoing`, `overwrite_ongoing_min_age_hour`
+- `skip_error_types`
+
+Batch mode writes status + locks under:
+  <data_directory>/ptychi_recons/<recon_parent_dir>/recon_logs*/status/scan_####.json
+  <data_directory>/ptychi_recons/<recon_parent_dir>/recon_logs*/locks/scan_####.lock
+
+
+6) Outputs (where results go, what files are written)
+-----------------------------------------------------
+Default output root:
+  <data_directory>/ptychi_recons/<recon_parent_dir>/S####/<auto_named_recon_dir>/
+
+Common artifacts:
+- `pear_params.json` (saved parameters used for the run; good for reruns)
+- `ptychi_options.pkl` (saved options snapshot; may omit diffraction data depending on `save_diffraction_patterns`)
+- `recon_NiterXXXX.h5` containing datasets like:
+  - `probe`, `object`, `loss`
+  - `positions_px`, `init_positions_px`
+  - `obj_pixel_size_m`
+  - optional `pos_corr/*` (scale/asymmetry/rotation/shear + affine matrix) if position correction enabled
+- quicklook images under folders like:
+  `object_ph/`, `object_mag/`, `probe_mag/`, `loss/`, and `positions/` (if enabled)
+

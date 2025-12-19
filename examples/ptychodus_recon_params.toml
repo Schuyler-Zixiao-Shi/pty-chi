@@ -1,0 +1,105 @@
+# Pty-chi reconstruction parameter file (TOML)
+#
+# Usage:
+#   python -u examples/run_recon_from_params.py examples/ptychodus_recon_params.toml
+#
+# This template assumes inputs prepared by Ptychodus (see tests/test_utils.py for conventions).
+
+[input]
+# Supported: "ptychodus_hdf5"
+format = "ptychodus_hdf5"
+
+# Diffraction patterns file produced by Ptychodus.
+dp_file = "/path/to/ptychodus_dp.hdf5"
+
+# Parameter/metadata file produced by Ptychodus (contains probe + positions + pixel size attrs).
+para_file = "/path/to/ptychodus_para.hdf5"
+
+[input.ptychodus]
+# Dataset names inside the Ptychodus files.
+dp_key = "dp"
+probe_key = "probe"
+probe_position_y_m_key = "probe_position_y_m"
+probe_position_x_m_key = "probe_position_x_m"
+
+# Object group + attribute used to convert meters -> pixels for positions.
+object_group = "object"
+pixel_size_attr = "pixel_height_m"
+
+# Optional (set to "" to disable): boolean mask (H, W) in the dp file.
+valid_pixel_mask_key = ""
+
+[output]
+# Directory to write outputs (npy/npz/json/csv).
+dir = "/path/to/output_dir"
+
+[init]
+# If true, rescales the probe so its far-field intensity matches the mean diffraction intensity.
+scale_probe_to_data = true
+
+# If true, subtracts mean from (y,x) positions (useful when you want positions ~ zero-centered).
+subtract_position_mean = false
+
+# Add extra OPR modes (in addition to what exists in the input probe).
+additional_opr_modes = 0
+
+# Object initialization. If you already have an object guess, point object_file/object_key below.
+object_method = "ones_noise" # "ones_noise" | "random"
+object_n_slices = 1
+object_extra_px = 100
+
+# Optional: load object initial guess from file instead of generating.
+# Currently supported in the runner: .npy, .npz (array key), and HDF5 (dataset key).
+object_file = ""
+object_key = ""
+
+[physics]
+# Far-field: set to "inf". Near-field: set to propagation distance in meters.
+free_space_propagation_distance_m = "inf"
+
+# Wavelength in meters (required for near-field and multislice; ok to keep a placeholder for far-field).
+wavelength_m = 1e-10
+
+# Whether to FFT-shift diffraction patterns (Ptychodus dp are typically unshifted -> keep true).
+fft_shift = true
+
+[algorithm]
+# Options dataclass name to use. Common choices:
+#   - "LSQMLOptions" (recommended default)
+#   - "PIEOptions"
+#   - "AutodiffPtychographyOptions"
+options_class = "LSQMLOptions"
+
+[settings.reconstructor_options]
+num_epochs = 200
+batch_size = 96
+batching_mode = "RANDOM" # "RANDOM" | "COMPACT" | "UNIFORM"
+default_device = "GPU"   # "CPU" | "GPU"
+default_dtype = "FLOAT32"
+random_seed = 123
+allow_nondeterministic_algorithms = true
+
+# LSQML-specific knobs (ignored if you pick a different options_class)
+noise_model = "GAUSSIAN"     # "GAUSSIAN" | "POISSON"
+gaussian_noise_std = 0.5
+rescale_probe_intensity_in_first_epoch = true
+
+[settings.reconstructor_options.forward_model_options]
+pad_for_shift = 0
+low_memory_mode = false
+# Optional:
+# diffraction_pattern_blur_sigma = 1.0
+
+# --- Object/probe/position optimization knobs (reasonable starter defaults) ---
+[settings.object_options]
+optimizable = true
+optimizer = "SGD"
+step_size = 1.0
+
+[settings.probe_options]
+optimizable = true
+optimizer = "SGD"
+step_size = 1.0
+
+[settings.probe_position_options]
+optimizable = false
